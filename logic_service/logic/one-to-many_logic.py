@@ -6,7 +6,7 @@ Nguyên tắc:
 2. matching[0] là ô nguồn; matching[1:] là danh sách ô đích theo thứ tự xoay vòng.
 3. Gửi toàn bộ mảng ứng viên sang pos_manager.get_state(candidates, group_id) để quét RAM 1 lần cực nhanh.
 4. Cơ chế Xoay Vòng (Round-Robin): Lần 1 cấp ô 1, lần 2 cấp ô 2, lần 3 cấp ô 3... Nếu ô đến lượt bận thì tự động nhảy sang ô trống tiếp theo trong vòng tròn.
-5. Khóa nguồn và đích đã chọn trước khi gửi lệnh.
+5. Khóa nguồn và đích đã chọn sau khi RCS chấp nhận lệnh.
 6. Task_manager nhả nguồn theo tiến độ và nhả đích khi lệnh O- kết thúc.
 """
 
@@ -80,10 +80,7 @@ async def process_auto(data: dict, group_id) -> None:
         "taskOrderDetail": [{"taskPath": f"{source},{selected_dest}"}]
     }
 
-    locked_points = [source, selected_dest]
-    await pos_manager.block_point(locked_points, group_id)
     await task_service.track_for_task(order_id, {
-        "position": locked_points,
         "position_group": group_id,
         "target_point": selected_dest,
     })
@@ -110,9 +107,10 @@ async def process_auto(data: dict, group_id) -> None:
 
     if res_json is None:
         logger.error(
-            f"[one-to-many] Chưa rõ RCS đã nhận lệnh {order_id} "
-            f"cho {source} -> {selected_dest}: {last_error}. Giữ block để đối soát."
+            f"[one-to-many] Gửi RCS thất bại cho {source} -> {selected_dest}: {last_error}."
         )
+        task_service.tracking_task.pop(order_id, None)
+        await pos_manager.mark_failed(source, group_id)
         return
 
     logger.info(f"📥 [one-to-many] RCS phản hồi: {res_json}")
@@ -122,11 +120,15 @@ async def process_auto(data: dict, group_id) -> None:
             f"❌ [one-to-many] RCS từ chối lệnh {order_id} cho {source}: "
             f"code={res_json.get('code')} desc={res_json.get('desc')} | body={res_json}"
         )
-        tracked = task_service.tracking_task.pop(order_id, None)
-        if tracked is not None:
-            await pos_manager.un_block_point(tracked.get("position", []), group_id)
-            await pos_manager.mark_failed(source, group_id)
+        task_service.tracking_task.pop(order_id, None)
+        await pos_manager.mark_failed(source, group_id)
         return
+
+    tracked = task_service.tracking_task.get(order_id)
+    if tracked is not None:
+        locked_points = [source, selected_dest]
+        await pos_manager.block_point(locked_points, group_id)
+        tracked["position"] = locked_points
 
     # CẬP NHẬT CON TRỎ XOAY VÒNG SANG Ô KẾ TIẾP CHO LẦN SAU
     _last_dest_index[source] = (selected_idx + 1) % n
