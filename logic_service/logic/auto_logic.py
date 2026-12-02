@@ -56,9 +56,6 @@ async def process_auto(data: dict, group_id) -> None:
         "taskOrderDetail": [{"taskPath": f"{source},{dest}"}]
     }
 
-    # 4. Ghi tracking, gửi sang RCS và khóa cả 2 điểm
-    await task_service.track_for_task(order_id, {"position": [source, dest], "position_group": group_id})
-
     logger.info(f"📤 [auto_logic] Gửi lệnh RCS: {ics_url}/ics/taskOrder/addTask | Payload: {json.dumps(payload)}")
     res_json = None
     last_error = None
@@ -80,8 +77,7 @@ async def process_auto(data: dict, group_id) -> None:
                 await asyncio.sleep(1)
 
     if res_json is None:
-        logger.error(f"❌ [auto_logic] Gọi RCS thất bại cho {source} -> {dest}: {last_error}. Rollback tracking.")
-        task_service.tracking_task.pop(order_id, None)
+        logger.error(f"❌ [auto_logic] Gọi RCS thất bại cho {source} -> {dest}: {last_error}.")
         await pos_manager.mark_failed(source, group_id)
         return
 
@@ -92,10 +88,15 @@ async def process_auto(data: dict, group_id) -> None:
             f"❌ [auto_logic] RCS từ chối lệnh {order_id} cho {source}: "
             f"code={res_json.get('code')} desc={res_json.get('desc')} | body={res_json}"
         )
-        task_service.tracking_task.pop(order_id, None)
         await pos_manager.mark_failed(source, group_id)
         return
 
     # RCS nhận lệnh thành công -> Khóa cả ô lấy và ô trả hàng
-    await pos_manager.block_point([source, dest], group_id)
+    locked_points = [source, dest]
+    await pos_manager.block_point(locked_points, group_id)
+    await task_service.track_for_task(order_id, {
+        "position": locked_points,
+        "position_group": group_id,
+        "target_point": dest,
+    })
     logger.info(f"[auto_logic] Đã điều xe {source} -> {dest} (Order: {order_id}, Code: {model_code})")

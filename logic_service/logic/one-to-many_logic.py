@@ -80,11 +80,6 @@ async def process_auto(data: dict, group_id) -> None:
         "taskOrderDetail": [{"taskPath": f"{source},{selected_dest}"}]
     }
 
-    await task_service.track_for_task(order_id, {
-        "position_group": group_id,
-        "target_point": selected_dest,
-    })
-
     logger.info(f"📤 [one-to-many] Gửi lệnh RCS: {ics_url}/ics/taskOrder/addTask | Payload: {json.dumps(payload)}")
     res_json = None
     last_error = None
@@ -109,7 +104,6 @@ async def process_auto(data: dict, group_id) -> None:
         logger.error(
             f"[one-to-many] Gửi RCS thất bại cho {source} -> {selected_dest}: {last_error}."
         )
-        task_service.tracking_task.pop(order_id, None)
         await pos_manager.mark_failed(source, group_id)
         return
 
@@ -120,15 +114,16 @@ async def process_auto(data: dict, group_id) -> None:
             f"❌ [one-to-many] RCS từ chối lệnh {order_id} cho {source}: "
             f"code={res_json.get('code')} desc={res_json.get('desc')} | body={res_json}"
         )
-        task_service.tracking_task.pop(order_id, None)
         await pos_manager.mark_failed(source, group_id)
         return
 
-    tracked = task_service.tracking_task.get(order_id)
-    if tracked is not None:
-        locked_points = [source, selected_dest]
-        await pos_manager.block_point(locked_points, group_id)
-        tracked["position"] = locked_points
+    locked_points = [source, selected_dest]
+    await pos_manager.block_point(locked_points, group_id)
+    await task_service.track_for_task(order_id, {
+        "position": locked_points,
+        "position_group": group_id,
+        "target_point": selected_dest,
+    })
 
     # CẬP NHẬT CON TRỎ XOAY VÒNG SANG Ô KẾ TIẾP CHO LẦN SAU
     _last_dest_index[source] = (selected_idx + 1) % n
