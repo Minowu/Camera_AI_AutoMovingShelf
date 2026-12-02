@@ -41,18 +41,46 @@ class TaskService:
                 self.tracking_task.pop(order_id, None)
 
             # Đơn Single chuyển 2 điểm của Hà Nam (prefix S-): Mở khóa cùng lúc cả 2 điểm khi xong (3) hoặc hủy (4, 5)
-            if task_data["status"] in (3, 7, 8) and first_str in("S") :
-                await pos_manager.un_block_point(tracked["position"], group)
+            if task_data["status"] in (3, 7, 8) and first_str == "S":
                 self.tracking_task.pop(order_id, None)
+                positions = tracked.get("position")
+                if positions:
+                    await pos_manager.un_block_point(positions, group)
 
-            # Đơn trả kệ rỗng (X-) và Đơn 1 nguồn nhiều đích (O-) của Hà Nam:
-            # Mở khóa khi robot vừa nhấc kệ xong (subTaskSeq=2, subTaskStatus=2) hoặc khi xong/hủy (3, 4, 5)
-            if first_str in( "X","O"):
-                sub_status = str(payload.get("subTaskStatus"))
-                sub_seq = str(payload.get("subTaskSeq"))
-                if (sub_status == "2" and sub_seq == "2") or task_data["status"] in (3, 7, 8):
-                    positions = self.tracking_task.pop(order_id)["position"]
-                    logger.info(f"⏳ [DELAY UNBLOCK] Đơn {order_id} đợi 30s trước khi mở khóa ô: {positions}")
+            # X-: Lệnh XT thường lấy xe trống.
+            if first_str == "X":
+                moving_with_load = (
+                    str(payload.get("subTaskSeq")) == "2"
+                    and str(payload.get("subTaskStatus")) == "2"
+                )
+                if moving_with_load or task_data["status"] in (3, 7, 8):
+                    positions = self.tracking_task.pop(order_id).get("position")
+                    if positions:
+                        logger.info(f"[X-] Đơn {order_id} mở khóa nguồn sau 30s: {positions}")
+                        await asyncio.sleep(30)
+                        await pos_manager.un_block_point(positions, group)
+
+            # O-: Lệnh cấp phụ tùng từ một nguồn đến một đích được chọn trong nhiều đích.
+            if first_str == "O":
+                moving_with_load = (
+                    str(payload.get("subTaskSeq")) == "2"
+                    and str(payload.get("subTaskStatus")) == "2"
+                )
+                terminal = task_data["status"] in (3, 7, 8)
+                if not terminal and not moving_with_load:
+                    return
+
+                positions = tracked["position"]
+                if terminal:
+                    self.tracking_task.pop(order_id, None)
+                else:
+                    # O- đang chạy: nhận diện đích bằng mã điểm, giữ đích đến cuối.
+                    target = tracked["target_point"]
+                    tracked["position"] = [target]
+                    positions = [point for point in positions if point != target]
+
+                if positions:
+                    logger.info(f"[O-] Đơn {order_id} mở khóa điểm sau 30s: {positions}")
                     await asyncio.sleep(30)
                     await pos_manager.un_block_point(positions, group)
 
@@ -65,4 +93,3 @@ class TaskService:
 
 
 task_service = TaskService()
-    
