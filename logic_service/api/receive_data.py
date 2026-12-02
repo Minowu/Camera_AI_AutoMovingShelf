@@ -42,7 +42,7 @@ async def receive_task_status(request: Request):
     return {"status": "success", "data": None}
 
 @router.post("/robot-zone")
-async def receive_task_status(request: Request):
+async def receive_robot_zone(request: Request):
     payloads = await request.json()
     if not isinstance(payloads, list):
         payloads = [payloads]
@@ -53,3 +53,15 @@ async def receive_task_status(request: Request):
         except Exception as e:
             logger.error(f"Error updating state: {e}")
     return {"status": "success", "data": payloads}
+
+
+@router.post("/robot-zone/{group_id}")
+async def receive_robot_snapshot(group_id: str, payload: dict | list[dict]):
+    reports = payload if isinstance(payload, list) else [payload]
+    valid_reports = [
+        report for report in reports
+        if isinstance(report.get("deviceCode"), str) and report["deviceCode"].strip()
+    ]
+    if valid_reports:
+        robot_service.update_snapshot(group_id, valid_reports)
+    return {"status": "success", "count": len(valid_reports)}
