@@ -98,6 +98,9 @@ async def scan_xt(groups):
     while True:
         states_by_group = {}
         for group_id, sources in sources_by_group.items():
+            if not robot_service.robots_by_group.get(group_id):
+                logger.info("Khong thấy robot nào trong arrea group=%s", group_id)
+
             states = await pos_manager.get_state(sources, group_id)
             states_by_group[group_id] = dict(zip(sources, states))
 
