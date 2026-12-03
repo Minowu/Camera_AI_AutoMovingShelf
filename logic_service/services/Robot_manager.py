@@ -20,9 +20,10 @@ class RobotService:
 
     def update_snapshot(self, group_id, reports):
         received_at = monotonic()
-        robots = self.robots_by_group.setdefault(group_id, {})
-        for report in reports:
-            robots[report["deviceCode"]] = {**report, "received_at": received_at}
+        self.robots_by_group[group_id] = {
+            report["deviceCode"]: {**report, "received_at": received_at}
+            for report in reports
+        }
 
     def load_zone_configs(self):
         config_dir = "config/zone_config"

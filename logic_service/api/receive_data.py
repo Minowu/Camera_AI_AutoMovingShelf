@@ -62,6 +62,6 @@ async def receive_robot_snapshot(group_id: str, payload: dict | list[dict]):
         report for report in reports
         if isinstance(report.get("deviceCode"), str) and report["deviceCode"].strip()
     ]
-    if valid_reports:
+    if valid_reports or not reports:
         robot_service.update_snapshot(group_id, valid_reports)
     return {"status": "success", "count": len(valid_reports)}
